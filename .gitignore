@@ -1,0 +1,27 @@
+# Compiled class files
+*.class
+target/
+
+# Maven wrapper / build artifacts
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+release.properties
+
+# Environment & secrets
+.env
+*.local
+
+# IDE & OS files
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
