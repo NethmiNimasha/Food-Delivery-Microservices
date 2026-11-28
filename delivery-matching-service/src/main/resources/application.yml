@@ -32,6 +32,10 @@ spring:
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
         spring.json.trusted.packages: "com.fooddelivery.*"
+  cloud:
+    openfeign:
+      circuitbreaker:
+        enabled: true
 
 services:
   restaurant:
