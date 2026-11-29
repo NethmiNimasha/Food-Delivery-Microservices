@@ -3,6 +3,9 @@ services:
     image: mysql:8.4
     container_name: food-delivery-mysql
     restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:-rootpassword}
     ports:
@@ -11,7 +14,7 @@ services:
       - mysql_data:/var/lib/mysql
       - ./infra/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p${MYSQL_PASSWORD:-rootpassword}"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p${MYSQL_PASSWORD:-rootpassword}"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -67,6 +70,8 @@ services:
       MYSQL_PORT: 3306
       MYSQL_USER: ${MYSQL_USER:-root}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-rootpassword}
+      MYSQL_POOL_SIZE: ${MYSQL_POOL_SIZE:-10}
+      MYSQL_MIN_IDLE: ${MYSQL_MIN_IDLE:-2}
       ORDER_DB_NAME: ${ORDER_DB_NAME:-order_db}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       RESTAURANT_SERVICE_URL: http://restaurant-management-service:8082
@@ -88,6 +93,8 @@ services:
       MYSQL_PORT: 3306
       MYSQL_USER: ${MYSQL_USER:-root}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-rootpassword}
+      MYSQL_POOL_SIZE: ${MYSQL_POOL_SIZE:-10}
+      MYSQL_MIN_IDLE: ${MYSQL_MIN_IDLE:-2}
       RESTAURANT_DB_NAME: ${RESTAURANT_DB_NAME:-restaurant_db}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
@@ -108,6 +115,8 @@ services:
       MYSQL_PORT: 3306
       MYSQL_USER: ${MYSQL_USER:-root}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-rootpassword}
+      MYSQL_POOL_SIZE: ${MYSQL_POOL_SIZE:-10}
+      MYSQL_MIN_IDLE: ${MYSQL_MIN_IDLE:-2}
       MATCHING_DB_NAME: ${MATCHING_DB_NAME:-matching_db}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       RESTAURANT_SERVICE_URL: http://restaurant-management-service:8082
