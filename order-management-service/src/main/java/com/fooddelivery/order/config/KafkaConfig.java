@@ -26,8 +26,24 @@ public class KafkaConfig {
     }
 
     @Bean
+    public NewTopic orderCreatedDltTopic() {
+        return TopicBuilder.name(KafkaTopics.ORDER_CREATED + KafkaTopics.DLT_SUFFIX)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
     public NewTopic orderStatusUpdatedTopic() {
         return TopicBuilder.name(KafkaTopics.ORDER_STATUS_UPDATED)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
+    public NewTopic orderStatusUpdatedDltTopic() {
+        return TopicBuilder.name(KafkaTopics.ORDER_STATUS_UPDATED + KafkaTopics.DLT_SUFFIX)
                 .partitions(3)
                 .replicas(1)
                 .build();

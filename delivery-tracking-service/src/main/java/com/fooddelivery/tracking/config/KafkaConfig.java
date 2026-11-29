@@ -26,6 +26,14 @@ public class KafkaConfig {
     }
 
     @Bean
+    public NewTopic deliveryLocationUpdatedDltTopic() {
+        return TopicBuilder.name(KafkaTopics.DELIVERY_LOCATION_UPDATED + KafkaTopics.DLT_SUFFIX)
+                .partitions(6)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
     public DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<?, ?> kafkaTemplate) {
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 kafkaTemplate,

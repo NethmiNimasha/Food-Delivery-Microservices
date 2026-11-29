@@ -26,8 +26,24 @@ public class KafkaConfig {
     }
 
     @Bean
+    public NewTopic restaurantAcceptedDltTopic() {
+        return TopicBuilder.name(KafkaTopics.RESTAURANT_ACCEPTED + KafkaTopics.DLT_SUFFIX)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
     public NewTopic foodReadyTopic() {
         return TopicBuilder.name(KafkaTopics.FOOD_READY)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
+    public NewTopic foodReadyDltTopic() {
+        return TopicBuilder.name(KafkaTopics.FOOD_READY + KafkaTopics.DLT_SUFFIX)
                 .partitions(3)
                 .replicas(1)
                 .build();
