@@ -84,6 +84,9 @@ services:
       KAFKA_AUTO_OFFSET_RESET: ${KAFKA_AUTO_OFFSET_RESET:-earliest}
       KAFKA_LISTENER_CONCURRENCY: ${KAFKA_LISTENER_CONCURRENCY:-1}
       RESTAURANT_SERVICE_URL: http://restaurant-management-service:8082
+      FEIGN_CONNECT_TIMEOUT: ${FEIGN_CONNECT_TIMEOUT:-1000}
+      FEIGN_READ_TIMEOUT: ${FEIGN_READ_TIMEOUT:-2000}
+      FEIGN_TIME_LIMITER_TIMEOUT: ${FEIGN_TIME_LIMITER_TIMEOUT:-3s}
     depends_on:
       mysql:
         condition: service_healthy
@@ -134,6 +137,9 @@ services:
       KAFKA_LISTENER_CONCURRENCY: ${KAFKA_LISTENER_CONCURRENCY:-1}
       RESTAURANT_SERVICE_URL: http://restaurant-management-service:8082
       TRACKING_SERVICE_URL: http://delivery-tracking-service:8084
+      FEIGN_CONNECT_TIMEOUT: ${FEIGN_CONNECT_TIMEOUT:-1000}
+      FEIGN_READ_TIMEOUT: ${FEIGN_READ_TIMEOUT:-2000}
+      FEIGN_TIME_LIMITER_TIMEOUT: ${FEIGN_TIME_LIMITER_TIMEOUT:-3s}
     depends_on:
       mysql:
         condition: service_healthy

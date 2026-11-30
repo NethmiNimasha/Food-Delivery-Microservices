@@ -66,6 +66,45 @@ spring:
     openfeign:
       circuitbreaker:
         enabled: true
+        alphanumeric-ids:
+          enabled: true
+      httpclient:
+        hc5:
+          enabled: true
+      compression:
+        request:
+          enabled: true
+        response:
+          enabled: true
+      client:
+        config:
+          default:
+            connect-timeout: ${FEIGN_CONNECT_TIMEOUT:1000}
+            read-timeout: ${FEIGN_READ_TIMEOUT:2000}
+            logger-level: basic
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        register-health-indicator: true
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 50
+        slow-call-duration-threshold: 2s
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+        ignore-exceptions:
+          - java.lang.IllegalArgumentException
+          - java.lang.IllegalStateException
+  timelimiter:
+    configs:
+      default:
+        timeout-duration: ${FEIGN_TIME_LIMITER_TIMEOUT:3s}
+        cancel-running-future: true
 
 services:
   restaurant:
@@ -74,6 +113,10 @@ services:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+logging:
+  level:
+    com.fooddelivery.order.client: DEBUG
 
 management:
   endpoints:
@@ -85,4 +128,6 @@ management:
       show-details: always
   health:
     db:
+      enabled: true
+    circuitbreakers:
       enabled: true
