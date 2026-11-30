@@ -50,9 +50,17 @@ spring:
       concurrency: ${KAFKA_LISTENER_CONCURRENCY:1}
       missing-topics-fatal: false
 
+tracking:
+  websocket:
+    allowed-origins: ${WEBSOCKET_ALLOWED_ORIGINS:*}
+
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+logging:
+  level:
+    com.fooddelivery: ${LOG_LEVEL:INFO}
 
 management:
   endpoints:

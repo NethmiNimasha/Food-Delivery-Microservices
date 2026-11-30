@@ -116,6 +116,7 @@ springdoc:
 
 logging:
   level:
+    com.fooddelivery: ${LOG_LEVEL:INFO}
     com.fooddelivery.order.client: DEBUG
 
 management:

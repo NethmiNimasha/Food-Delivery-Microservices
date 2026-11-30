@@ -67,6 +67,10 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
 
+logging:
+  level:
+    com.fooddelivery: ${LOG_LEVEL:INFO}
+
 management:
   endpoints:
     web:
