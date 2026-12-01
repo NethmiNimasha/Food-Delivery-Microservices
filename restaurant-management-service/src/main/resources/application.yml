@@ -81,6 +81,22 @@ management:
   endpoint:
     health:
       show-details: always
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState,ping
+        readiness:
+          include: readinessState,db,kafka
   health:
     db:
       enabled: true
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: ${spring.application.name}
+    description: Manages restaurant registration, menus, availability, and order preparation
+    version: 1.0.0

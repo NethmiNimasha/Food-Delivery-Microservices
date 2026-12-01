@@ -72,6 +72,22 @@ management:
   endpoint:
     health:
       show-details: always
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState,ping
+        readiness:
+          include: readinessState,redis,kafka
   health:
     redis:
       enabled: true
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: ${spring.application.name}
+    description: Processes real-time GPS coordinates in Redis Geo and broadcasts tracking updates
+    version: 1.0.0

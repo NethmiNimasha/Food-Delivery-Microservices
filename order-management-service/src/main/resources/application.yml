@@ -129,8 +129,24 @@ management:
   endpoint:
     health:
       show-details: always
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState,ping
+        readiness:
+          include: readinessState,db,kafka
   health:
     db:
       enabled: true
     circuitbreakers:
       enabled: true
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: ${spring.application.name}
+    description: Manages customer orders, lifecycle transitions, and order events
+    version: 1.0.0
