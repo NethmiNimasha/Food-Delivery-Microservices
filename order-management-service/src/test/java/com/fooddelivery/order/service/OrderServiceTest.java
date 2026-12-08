@@ -237,6 +237,44 @@ class OrderServiceTest {
         assertThat(total).isEqualByComparingTo("25.00");
     }
 
+    @Test
+    void createOrderStopsBeforePersistenceWhenPriceNegativeAndValidatesQueryFilters() {
+        CreateOrderRequest invalidPriceRequest = new CreateOrderRequest(
+                "cust-1",
+                "rest-1",
+                6.9271,
+                79.8612,
+                "Colombo",
+                List.of(new OrderItemRequest("m-1", "Burger", 1, new BigDecimal("-5.00"))));
+
+        assertThatThrownBy(() -> orderService.createOrder(invalidPriceRequest))
+                .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(orderRepository, outboxEventRepository);
+
+        assertThatThrownBy(() -> orderService.getOrdersByCustomer("  ", null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Customer ID");
+
+        assertThatThrownBy(() -> orderService.getOrders(null, null, "  "))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Delivery partner ID");
+
+        Order restaurantOrder = createPersistedOrder("order-9", "cust-9", "rest-9", null, OrderStatus.ORDER_PLACED);
+        Order partnerOrder = createPersistedOrder("order-10", "cust-10", "rest-10", "partner-10", OrderStatus.PICKED_UP);
+
+        when(orderRepository.findByRestaurantIdOrderByCreatedAtDesc("rest-9"))
+                .thenReturn(List.of(restaurantOrder));
+        when(orderRepository.findByDeliveryPartnerIdAndStatusOrderByCreatedAtDesc("partner-10", OrderStatus.PICKED_UP))
+                .thenReturn(List.of(partnerOrder));
+
+        assertThat(orderService.getOrders(null, "rest-9", null))
+                .extracting(OrderResponse::id)
+                .containsExactly("order-9");
+        assertThat(orderService.getOrders(OrderStatus.PICKED_UP, null, "partner-10"))
+                .extracting(OrderResponse::id)
+                .containsExactly("order-10");
+    }
+
     private Order createPersistedOrder(
             String orderId,
             String customerId,
