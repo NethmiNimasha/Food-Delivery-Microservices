@@ -164,6 +164,35 @@ class OrderEntityTest {
         assertThat(order1).isEqualTo(order2);
     }
 
+    @Test
+    void lifecycleCallbacksPopulateDefaultsAndKeepNullItemSubtotalSafe() {
+        Order order = new Order();
+        order.setCustomerId("cust-1");
+        order.setRestaurantId("rest-1");
+        order.setDeliveryLatitude(6.9);
+        order.setDeliveryLongitude(79.8);
+        order.setDeliveryAddress("Colombo");
+        order.setStatus(null);
+        order.setTotalAmount(null);
+
+        order.onCreate();
+
+        assertThat(order.getId()).isNotBlank();
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.ORDER_PLACED);
+        assertThat(order.getCreatedAt()).isNotNull();
+        assertThat(order.getUpdatedAt()).isNotNull();
+        assertThat(order.getTotalAmount()).isEqualByComparingTo("0.00");
+
+        OrderItem blankItem = new OrderItem();
+        assertThat(blankItem.getSubtotal()).isEqualByComparingTo("0.00");
+        assertThat(order.toString()).contains("cust-1");
+        assertThat(blankItem.toString()).contains("OrderItem");
+
+        var initialUpdatedAt = order.getUpdatedAt();
+        order.onUpdate();
+        assertThat(order.getUpdatedAt()).isAfterOrEqualTo(initialUpdatedAt);
+    }
+
     private Order createValidOrder() {
         return new Order("cust-101", "rest-202", 6.9271, 79.8612, "123 Galle Road, Colombo");
     }

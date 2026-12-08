@@ -1,5 +1,6 @@
 package com.fooddelivery.order.dto;
 
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -26,6 +27,7 @@ public record OrderItemRequest(
 
         @NotNull(message = "Unit price is required")
         @DecimalMin(value = "0.00", message = "Unit price must be non-negative")
+        @DecimalMax(value = "99999999.99", message = "Unit price must not exceed 99999999.99")
         BigDecimal unitPrice
 ) {
 }
