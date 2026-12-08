@@ -37,7 +37,6 @@ public record CreateOrderRequest(
         String deliveryAddress,
 
         @NotEmpty(message = "Order must contain at least one item")
-        @Valid
-        List<OrderItemRequest> items
+        List<@NotNull(message = "Order item must not be null") @Valid OrderItemRequest> items
 ) {
 }

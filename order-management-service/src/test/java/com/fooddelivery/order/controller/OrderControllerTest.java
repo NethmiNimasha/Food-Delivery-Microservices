@@ -179,6 +179,52 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.correlationId").value("corr-bad-enum"));
     }
 
+    @Test
+    void createOrderReturnsBadRequestForMalformedJsonAndNullItemElements() throws Exception {
+        mockMvc.perform(post("/api/orders")
+                        .header(HeaderNames.CORRELATION_ID, "corr-malformed")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{invalid-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Malformed or unreadable JSON request payload"))
+                .andExpect(jsonPath("$.correlationId").value("corr-malformed"));
+
+        String nullItemPayload = """
+                {
+                  "customerId": "cust-101",
+                  "restaurantId": "rest-202",
+                  "deliveryLatitude": 6.9271,
+                  "deliveryLongitude": 79.8612,
+                  "deliveryAddress": "123 Galle Road",
+                  "items": [null]
+                }
+                """;
+        mockMvc.perform(post("/api/orders")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(nullItemPayload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
+    void retrievalEndpointsRejectBlankOrOversizedParameters() throws Exception {
+        mockMvc.perform(get("/api/orders/ ")
+                        .header(HeaderNames.CORRELATION_ID, "corr-blank-id"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.correlationId").value("corr-blank-id"));
+
+        mockMvc.perform(get("/api/orders")
+                        .param("restaurantId", "r".repeat(65)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        verifyNoInteractions(orderService);
+    }
+
     private OrderResponse sampleOrderResponse(String orderId, String customerId, OrderStatus status) {
         Instant now = Instant.parse("2026-12-03T09:00:00Z");
         return new OrderResponse(
