@@ -45,12 +45,15 @@ class OrderServiceTest {
     private OutboxEventRepository outboxEventRepository;
 
     private ObjectMapper objectMapper;
+    private OrderTotalCalculator orderTotalCalculator;
     private OrderService orderService;
 
     @BeforeEach
     void setUp() {
         objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        orderService = new OrderService(orderRepository, outboxEventRepository, objectMapper);
+        orderTotalCalculator = new OrderTotalCalculator();
+        orderService = new OrderService(
+                orderRepository, outboxEventRepository, objectMapper, orderTotalCalculator);
     }
 
     @Test
@@ -131,7 +134,7 @@ class OrderServiceTest {
     void createOrderThrowsIllegalStateExceptionWhenOutboxSerializationFails() throws Exception {
         ObjectMapper failingMapper = mock(ObjectMapper.class);
         OrderService serviceWithFailingMapper = new OrderService(
-                orderRepository, outboxEventRepository, failingMapper);
+                orderRepository, outboxEventRepository, failingMapper, orderTotalCalculator);
 
         CreateOrderRequest request = new CreateOrderRequest(
                 "cust-1",
@@ -222,6 +225,16 @@ class OrderServiceTest {
         assertThatThrownBy(() -> orderService.getOrders(null, "  ", null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Restaurant ID");
+    }
+
+    @Test
+    void calculateOrderTotalDelegatesToCalculator() {
+        BigDecimal total = orderService.calculateOrderTotal(List.of(
+                new OrderItemRequest("m-1", "Noodles", 2, new BigDecimal("8.75")),
+                new OrderItemRequest("m-2", "Spring Roll", 3, new BigDecimal("2.50"))
+        ));
+
+        assertThat(total).isEqualByComparingTo("25.00");
     }
 
     private Order createPersistedOrder(

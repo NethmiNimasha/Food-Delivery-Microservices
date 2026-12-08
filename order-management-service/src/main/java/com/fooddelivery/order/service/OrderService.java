@@ -17,12 +17,14 @@ import com.fooddelivery.order.repository.OutboxEventRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Application service orchestrating customer order creation and transactional outbox event persistence.
+ * Application service orchestrating customer order operations, total calculation,
+ * and transactional outbox event persistence.
  */
 @Service
 public class OrderService {
@@ -34,14 +36,17 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final ObjectMapper objectMapper;
+    private final OrderTotalCalculator orderTotalCalculator;
 
     public OrderService(
             OrderRepository orderRepository,
             OutboxEventRepository outboxEventRepository,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            OrderTotalCalculator orderTotalCalculator) {
         this.orderRepository = orderRepository;
         this.outboxEventRepository = outboxEventRepository;
         this.objectMapper = objectMapper;
+        this.orderTotalCalculator = orderTotalCalculator;
     }
 
     /**
@@ -70,10 +75,19 @@ public class OrderService {
             order.addItem(item);
         }
 
+        orderTotalCalculator.calculateAndApplyTotal(order);
+
         Order savedOrder = orderRepository.save(order);
         persistOrderCreatedOutboxEvent(savedOrder);
 
         return OrderResponse.from(savedOrder);
+    }
+
+    /**
+     * Calculates the authoritative monetary total for the supplied order item requests.
+     */
+    public BigDecimal calculateOrderTotal(List<OrderItemRequest> items) {
+        return orderTotalCalculator.calculateTotalFromRequests(items);
     }
 
     /**
