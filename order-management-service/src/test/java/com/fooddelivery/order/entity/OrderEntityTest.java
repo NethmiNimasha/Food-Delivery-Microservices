@@ -193,6 +193,40 @@ class OrderEntityTest {
         assertThat(order.getUpdatedAt()).isAfterOrEqualTo(initialUpdatedAt);
     }
 
+    @Test
+    void orderStatusHistoryCapturesAuditFieldsAndEnforcesEquality() {
+        Order order = createValidOrder();
+        OrderStatusHistory history1 = new OrderStatusHistory(
+                order,
+                OrderStatus.ORDER_PLACED,
+                OrderStatus.RESTAURANT_ACCEPTED,
+                "restaurant-202",
+                "Accepted by kitchen");
+
+        assertThat(history1.getOrder()).isSameAs(order);
+        assertThat(history1.getFromStatus()).isEqualTo(OrderStatus.ORDER_PLACED);
+        assertThat(history1.getToStatus()).isEqualTo(OrderStatus.RESTAURANT_ACCEPTED);
+        assertThat(history1.getChangedBy()).isEqualTo("restaurant-202");
+        assertThat(history1.getReason()).isEqualTo("Accepted by kitchen");
+        assertThat(history1.getChangedAt()).isNotNull();
+        assertThat(validator.validate(history1)).isEmpty();
+        assertThat(history1.toString()).contains(order.getId()).contains("RESTAURANT_ACCEPTED");
+
+        OrderStatusHistory history2 = new OrderStatusHistory();
+        history2.setOrder(order);
+        history2.setFromStatus(null);
+        history2.setToStatus(OrderStatus.ORDER_PLACED);
+        history2.setChangedBy("cust-101");
+        history2.onCreate();
+        assertThat(history2.getChangedAt()).isNotNull();
+
+        assertThat(history1).isNotEqualTo(history2);
+        history1.setId(5L);
+        history2.setId(5L);
+        assertThat(history1).isEqualTo(history2);
+        assertThat(history1.hashCode()).isEqualTo(history2.hashCode());
+    }
+
     private Order createValidOrder() {
         return new Order("cust-101", "rest-202", 6.9271, 79.8612, "123 Galle Road, Colombo");
     }

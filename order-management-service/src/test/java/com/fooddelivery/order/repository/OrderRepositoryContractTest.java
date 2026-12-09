@@ -2,6 +2,7 @@ package com.fooddelivery.order.repository;
 
 import com.fooddelivery.order.entity.Order;
 import com.fooddelivery.order.entity.OrderItem;
+import com.fooddelivery.order.entity.OrderStatusHistory;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.repository.query.parser.PartTree;
@@ -21,6 +22,11 @@ class OrderRepositoryContractTest {
     @Test
     void orderItemRepositoryDerivedQueriesMatchOrderItemEntityProperties() {
         assertDerivedQueriesValid(OrderItemRepository.class, OrderItem.class);
+    }
+
+    @Test
+    void orderStatusHistoryRepositoryDerivedQueriesMatchEntityProperties() {
+        assertDerivedQueriesValid(OrderStatusHistoryRepository.class, OrderStatusHistory.class);
     }
 
     private void assertDerivedQueriesValid(Class<?> repositoryInterface, Class<?> entityClass) {

@@ -1,6 +1,7 @@
 package com.fooddelivery.order.dto;
 
 import com.fooddelivery.common.event.OrderStatus;
+import com.fooddelivery.order.entity.OrderStatusHistory;
 
 import java.time.Instant;
 
@@ -16,4 +17,14 @@ public record OrderStatusHistoryResponse(
         String reason,
         Instant changedAt
 ) {
+    public static OrderStatusHistoryResponse from(OrderStatusHistory history) {
+        return new OrderStatusHistoryResponse(
+                history.getId(),
+                history.getOrder().getId(),
+                history.getFromStatus(),
+                history.getToStatus(),
+                history.getChangedBy(),
+                history.getReason(),
+                history.getChangedAt());
+    }
 }
