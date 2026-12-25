@@ -320,6 +320,26 @@ class OrderControllerTest {
                         .content(objectMapper.writeValueAsString(new CancelOrderRequest(" ", "reason"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
+
+        when(orderService.cancelOrder(eq("missing-1"), any(CancelOrderRequest.class)))
+                .thenThrow(new OrderNotFoundException("missing-1"));
+
+        mockMvc.perform(patch("/api/orders/missing-1/cancel")
+                        .header(HeaderNames.CORRELATION_ID, "corr-cancel-404")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new CancelOrderRequest("cust-101", "No longer needed"))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.correlationId").value("corr-cancel-404"));
+
+        mockMvc.perform(patch("/api/orders/ /cancel")
+                        .header(HeaderNames.CORRELATION_ID, "corr-cancel-blank-id")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cancelledBy\":\"cust-101\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.correlationId").value("corr-cancel-blank-id"));
     }
 
     @Test

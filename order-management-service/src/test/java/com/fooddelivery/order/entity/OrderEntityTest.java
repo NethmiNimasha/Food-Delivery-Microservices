@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
@@ -225,6 +226,33 @@ class OrderEntityTest {
         history2.setId(5L);
         assertThat(history1).isEqualTo(history2);
         assertThat(history1.hashCode()).isEqualTo(history2.hashCode());
+    }
+
+    @Test
+    void cancelEnforcesCancellableStatusesAcrossLifecycle() {
+        Set<OrderStatus> cancellableStatuses = EnumSet.of(
+                OrderStatus.ORDER_PLACED,
+                OrderStatus.RESTAURANT_ACCEPTED,
+                OrderStatus.PREPARING,
+                OrderStatus.READY_FOR_PICKUP,
+                OrderStatus.DELIVERY_PARTNER_ASSIGNED);
+
+        for (OrderStatus status : OrderStatus.values()) {
+            Order order = createValidOrder();
+            order.setStatus(status);
+            if (cancellableStatuses.contains(status)) {
+                assertThat(order.isCancellable()).isTrue();
+                order.cancel();
+                assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+                assertThat(order.isTerminal()).isTrue();
+                assertThat(order.isCancellable()).isFalse();
+            } else {
+                assertThat(order.isCancellable()).isFalse();
+                assertThatThrownBy(order::cancel)
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining(status.name());
+            }
+        }
     }
 
     private Order createValidOrder() {

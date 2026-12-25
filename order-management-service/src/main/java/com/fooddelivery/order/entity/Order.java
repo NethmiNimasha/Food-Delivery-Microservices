@@ -240,6 +240,15 @@ public class Order {
         this.deliveryPartnerId = deliveryPartnerId;
     }
 
+    /**
+     * Cancels this order if its current lifecycle status permits cancellation.
+     *
+     * @throws IllegalStateException if the order cannot be cancelled in its current status
+     */
+    public void cancel() {
+        transitionTo(OrderStatus.CANCELLED);
+    }
+
     public boolean isTerminal() {
         return status != null && TERMINAL_STATUSES.contains(status);
     }

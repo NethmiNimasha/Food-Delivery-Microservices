@@ -419,6 +419,89 @@ class OrderServiceTest {
     }
 
     @Test
+    void cancelOrderWithReasonTrimsFieldsAndPreservesPreviousStatusAcrossCancellableStates() throws Exception {
+        for (OrderStatus status : List.of(
+                OrderStatus.RESTAURANT_ACCEPTED,
+                OrderStatus.PREPARING,
+                OrderStatus.READY_FOR_PICKUP,
+                OrderStatus.DELIVERY_PARTNER_ASSIGNED)) {
+            String orderId = "order-" + status.name();
+            String partnerId = status == OrderStatus.DELIVERY_PARTNER_ASSIGNED ? "partner-9" : null;
+            Order order = createPersistedOrder(orderId, "cust-101", "rest-202", partnerId, status);
+            when(orderRepository.findWithItemsById(orderId)).thenReturn(Optional.of(order));
+            when(orderRepository.save(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
+            when(orderStatusHistoryRepository.save(any(OrderStatusHistory.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+            when(outboxEventRepository.save(any(OutboxEvent.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            OrderResponse response = orderService.cancelOrder(
+                    " " + orderId + " ",
+                    new CancelOrderRequest(" cust-101 ", " Restaurant closed early "));
+
+            assertThat(response.status()).isEqualTo(OrderStatus.CANCELLED);
+            assertThat(response.deliveryPartnerId()).isEqualTo(partnerId);
+        }
+
+        ArgumentCaptor<OrderStatusHistory> historyCaptor = ArgumentCaptor.forClass(OrderStatusHistory.class);
+        verify(orderStatusHistoryRepository, org.mockito.Mockito.times(4)).save(historyCaptor.capture());
+        assertThat(historyCaptor.getAllValues())
+                .allSatisfy(h -> {
+                    assertThat(h.getToStatus()).isEqualTo(OrderStatus.CANCELLED);
+                    assertThat(h.getChangedBy()).isEqualTo("cust-101");
+                    assertThat(h.getReason()).isEqualTo("Restaurant closed early");
+                });
+
+        ArgumentCaptor<OutboxEvent> outboxCaptor = ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEventRepository, org.mockito.Mockito.times(4)).save(outboxCaptor.capture());
+        OrderStatusUpdatedEvent lastEvent = objectMapper.readValue(
+                outboxCaptor.getAllValues().get(3).getPayload(), OrderStatusUpdatedEvent.class);
+        assertThat(lastEvent.previousStatus()).isEqualTo(OrderStatus.DELIVERY_PARTNER_ASSIGNED);
+        assertThat(lastEvent.newStatus()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(lastEvent.actorType()).isEqualTo("cust-101");
+        assertThat(lastEvent.reason()).isEqualTo("Restaurant closed early");
+    }
+
+    @Test
+    void cancelOrderRejectsMissingOrderInvalidArgumentsAndTerminalStatuses() {
+        when(orderRepository.findWithItemsById("missing-order")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> orderService.cancelOrder(
+                "missing-order",
+                new CancelOrderRequest("cust-101", "Changed mind")))
+                .isInstanceOf(OrderNotFoundException.class);
+
+        assertThatThrownBy(() -> orderService.cancelOrder("  ", new CancelOrderRequest("cust-101", null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Order ID");
+        assertThatThrownBy(() -> orderService.cancelOrder("order-1", null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("must not be null");
+        assertThatThrownBy(() -> orderService.cancelOrder("order-1", new CancelOrderRequest("  ", "reason")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Cancelled-by actor");
+
+        for (OrderStatus nonCancellable : List.of(
+                OrderStatus.OUT_FOR_DELIVERY,
+                OrderStatus.DELIVERED,
+                OrderStatus.REJECTED,
+                OrderStatus.CANCELLED)) {
+            String orderId = "order-" + nonCancellable.name();
+            Order order = createPersistedOrder(orderId, "cust-101", "rest-202", "p-1", nonCancellable);
+            when(orderRepository.findWithItemsById(orderId)).thenReturn(Optional.of(order));
+
+            assertThatThrownBy(() -> orderService.cancelOrder(
+                    orderId,
+                    new CancelOrderRequest("cust-101", "Too late")))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining(nonCancellable.name());
+        }
+
+        verify(orderRepository, never()).save(any());
+        verifyNoInteractions(orderStatusHistoryRepository, outboxEventRepository);
+    }
+
+    @Test
     void getOrderStatusHistoryReturnsEntriesWhenOrderExistsAndThrowsWhenMissing() {
         Order order = createPersistedOrder("order-101", "cust-101", "rest-202", null, OrderStatus.PREPARING);
         OrderStatusHistory first = new OrderStatusHistory(

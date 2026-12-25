@@ -237,6 +237,8 @@ public class OrderService {
         OrderStatus previousStatus = order.getStatus();
         if (targetStatus == OrderStatus.DELIVERY_PARTNER_ASSIGNED) {
             order.assignDeliveryPartner(deliveryPartnerId);
+        } else if (targetStatus == OrderStatus.CANCELLED) {
+            order.cancel();
         } else {
             order.transitionTo(targetStatus);
         }
