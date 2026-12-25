@@ -1,6 +1,8 @@
 package com.fooddelivery.order.dto;
 
 import com.fooddelivery.common.event.OrderStatus;
+import com.fooddelivery.order.entity.Order;
+import com.fooddelivery.order.entity.OrderStatusHistory;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -144,5 +146,24 @@ class OrderDtoValidationTest {
         assertThat(history.changedBy()).isEqualTo("restaurant-202");
         assertThat(history.reason()).isEqualTo("Kitchen confirmed");
         assertThat(history.changedAt()).isEqualTo(now);
+
+        Order order = new Order("cust-101", "rest-202", 6.9271, 79.8612, "Colombo");
+        OrderStatusHistory entity = new OrderStatusHistory(
+                order,
+                OrderStatus.ORDER_PLACED,
+                OrderStatus.RESTAURANT_ACCEPTED,
+                "restaurant-202",
+                "Kitchen confirmed");
+        entity.setId(11L);
+        entity.setChangedAt(now);
+
+        OrderStatusHistoryResponse mapped = OrderStatusHistoryResponse.from(entity);
+        assertThat(mapped.id()).isEqualTo(11L);
+        assertThat(mapped.orderId()).isEqualTo(order.getId());
+        assertThat(mapped.fromStatus()).isEqualTo(OrderStatus.ORDER_PLACED);
+        assertThat(mapped.toStatus()).isEqualTo(OrderStatus.RESTAURANT_ACCEPTED);
+        assertThat(mapped.changedBy()).isEqualTo("restaurant-202");
+        assertThat(mapped.reason()).isEqualTo("Kitchen confirmed");
+        assertThat(mapped.changedAt()).isEqualTo(now);
     }
 }

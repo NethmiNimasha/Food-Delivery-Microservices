@@ -112,6 +112,11 @@ services:
   restaurant:
     url: ${RESTAURANT_SERVICE_URL:http://localhost:8082}
 
+order:
+  outbox:
+    poll-interval-ms: ${ORDER_OUTBOX_POLL_INTERVAL_MS:2000}
+    send-timeout-ms: ${ORDER_OUTBOX_SEND_TIMEOUT_MS:10000}
+
 springdoc:
   swagger-ui:
     path: /swagger-ui.html

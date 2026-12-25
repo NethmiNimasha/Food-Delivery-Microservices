@@ -1,10 +1,17 @@
 package com.fooddelivery.order.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.fooddelivery.common.constant.KafkaTopics;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.support.serializer.JsonSerializer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -12,6 +19,28 @@ import static org.mockito.Mockito.mock;
 class KafkaConfigTest {
 
     private final KafkaConfig kafkaConfig = new KafkaConfig();
+
+    @Test
+    void buildsIdempotentProducerFactoryAndKafkaTemplate() {
+        KafkaProperties kafkaProperties = new KafkaProperties();
+        kafkaProperties.setBootstrapServers(java.util.List.of("localhost:9092"));
+        kafkaProperties.getProducer().setAcks("all");
+        kafkaProperties.getProducer().setRetries(5);
+
+        ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        ProducerFactory<String, Object> producerFactory = kafkaConfig.producerFactory(kafkaProperties, objectMapper);
+        KafkaTemplate<String, Object> kafkaTemplate = kafkaConfig.kafkaTemplate(producerFactory);
+
+        assertThat(producerFactory.getConfigurationProperties())
+                .containsEntry(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, java.util.List.of("localhost:9092"))
+                .containsEntry(ProducerConfig.ACKS_CONFIG, "all")
+                .containsEntry(ProducerConfig.RETRIES_CONFIG, 5)
+                .containsEntry(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true)
+                .containsEntry(ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, 5)
+                .containsEntry(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class)
+                .containsEntry(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
+        assertThat(kafkaTemplate.getProducerFactory()).isSameAs(producerFactory);
+    }
 
     @Test
     void declaresOrderTopicsAndDeadLetterTopicsWithExpectedPartitions() {

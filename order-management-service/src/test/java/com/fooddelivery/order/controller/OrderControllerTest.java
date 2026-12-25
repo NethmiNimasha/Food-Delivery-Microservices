@@ -3,10 +3,13 @@ package com.fooddelivery.order.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fooddelivery.common.constant.HeaderNames;
 import com.fooddelivery.common.event.OrderStatus;
+import com.fooddelivery.order.dto.CancelOrderRequest;
 import com.fooddelivery.order.dto.CreateOrderRequest;
 import com.fooddelivery.order.dto.OrderItemRequest;
 import com.fooddelivery.order.dto.OrderItemResponse;
 import com.fooddelivery.order.dto.OrderResponse;
+import com.fooddelivery.order.dto.OrderStatusHistoryResponse;
+import com.fooddelivery.order.dto.UpdateOrderStatusRequest;
 import com.fooddelivery.order.exception.GlobalExceptionHandler;
 import com.fooddelivery.order.exception.OrderNotFoundException;
 import com.fooddelivery.order.service.OrderService;
@@ -23,10 +26,12 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -223,6 +228,143 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.status").value(400));
 
         verifyNoInteractions(orderService);
+    }
+
+    @Test
+    void updateOrderStatusReturnsUpdatedOrderAndMapsDomainConflicts() throws Exception {
+        OrderResponse updated = sampleOrderResponse("order-101", "cust-101", OrderStatus.RESTAURANT_ACCEPTED);
+        UpdateOrderStatusRequest request = new UpdateOrderStatusRequest(
+                OrderStatus.RESTAURANT_ACCEPTED,
+                "rest-202",
+                "Kitchen confirmed",
+                null);
+        when(orderService.updateOrderStatus(eq("order-101"), any(UpdateOrderStatusRequest.class)))
+                .thenReturn(updated);
+
+        mockMvc.perform(patch("/api/orders/order-101/status")
+                        .header(HeaderNames.CORRELATION_ID, "corr-status-ok")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HeaderNames.CORRELATION_ID, "corr-status-ok"))
+                .andExpect(jsonPath("$.id").value("order-101"))
+                .andExpect(jsonPath("$.status").value("RESTAURANT_ACCEPTED"));
+
+        when(orderService.updateOrderStatus(eq("order-101"), any(UpdateOrderStatusRequest.class)))
+                .thenThrow(new IllegalStateException("Invalid order status transition from ORDER_PLACED to DELIVERED"));
+
+        mockMvc.perform(patch("/api/orders/order-101/status")
+                        .header(HeaderNames.CORRELATION_ID, "corr-status-conflict")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new UpdateOrderStatusRequest(
+                                OrderStatus.DELIVERED, "system", null, null))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.correlationId").value("corr-status-conflict"));
+
+        when(orderService.updateOrderStatus(eq("missing-1"), any(UpdateOrderStatusRequest.class)))
+                .thenThrow(new OrderNotFoundException("missing-1"));
+
+        mockMvc.perform(patch("/api/orders/missing-1/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void updateOrderStatusRejectsInvalidPayloadBeforeServiceInvocation() throws Exception {
+        UpdateOrderStatusRequest missingPartner = new UpdateOrderStatusRequest(
+                OrderStatus.DELIVERY_PARTNER_ASSIGNED,
+                "matching-service",
+                "Assigning partner",
+                "  ");
+
+        mockMvc.perform(patch("/api/orders/order-101/status")
+                        .header(HeaderNames.CORRELATION_ID, "corr-status-bad")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(missingPartner)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.correlationId").value("corr-status-bad"));
+
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
+    void cancelOrderReturnsCancelledOrderAndHandlesConflictAndValidation() throws Exception {
+        OrderResponse cancelled = sampleOrderResponse("order-101", "cust-101", OrderStatus.CANCELLED);
+        when(orderService.cancelOrder(eq("order-101"), any(CancelOrderRequest.class))).thenReturn(cancelled);
+
+        mockMvc.perform(patch("/api/orders/order-101/cancel")
+                        .header(HeaderNames.CORRELATION_ID, "corr-cancel-ok")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new CancelOrderRequest("cust-101", "Changed my mind"))))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HeaderNames.CORRELATION_ID, "corr-cancel-ok"))
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        when(orderService.cancelOrder(eq("order-202"), any(CancelOrderRequest.class)))
+                .thenThrow(new IllegalStateException("Invalid order status transition from PICKED_UP to CANCELLED"));
+
+        mockMvc.perform(patch("/api/orders/order-202/cancel")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new CancelOrderRequest("cust-101", "Too late"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+
+        mockMvc.perform(patch("/api/orders/order-101/cancel")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CancelOrderRequest(" ", "reason"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        when(orderService.cancelOrder(eq("missing-1"), any(CancelOrderRequest.class)))
+                .thenThrow(new OrderNotFoundException("missing-1"));
+
+        mockMvc.perform(patch("/api/orders/missing-1/cancel")
+                        .header(HeaderNames.CORRELATION_ID, "corr-cancel-404")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new CancelOrderRequest("cust-101", "No longer needed"))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.correlationId").value("corr-cancel-404"));
+
+        mockMvc.perform(patch("/api/orders/ /cancel")
+                        .header(HeaderNames.CORRELATION_ID, "corr-cancel-blank-id")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cancelledBy\":\"cust-101\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.correlationId").value("corr-cancel-blank-id"));
+    }
+
+    @Test
+    void getOrderStatusHistoryReturnsEntriesOrNotFound() throws Exception {
+        Instant t1 = Instant.parse("2026-12-03T09:00:00Z");
+        Instant t2 = Instant.parse("2026-12-03T09:05:00Z");
+        when(orderService.getOrderStatusHistory("order-101")).thenReturn(List.of(
+                new OrderStatusHistoryResponse(1L, "order-101", null, OrderStatus.ORDER_PLACED, "cust-101", "Order placed", t1),
+                new OrderStatusHistoryResponse(2L, "order-101", OrderStatus.ORDER_PLACED, OrderStatus.RESTAURANT_ACCEPTED, "rest-202", "Confirmed", t2)
+        ));
+
+        mockMvc.perform(get("/api/orders/order-101/history")
+                        .header(HeaderNames.CORRELATION_ID, "corr-history"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HeaderNames.CORRELATION_ID, "corr-history"))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].fromStatus").doesNotExist())
+                .andExpect(jsonPath("$[0].toStatus").value("ORDER_PLACED"))
+                .andExpect(jsonPath("$[1].fromStatus").value("ORDER_PLACED"))
+                .andExpect(jsonPath("$[1].toStatus").value("RESTAURANT_ACCEPTED"));
+
+        when(orderService.getOrderStatusHistory("missing-1")).thenThrow(new OrderNotFoundException("missing-1"));
+        mockMvc.perform(get("/api/orders/missing-1/history"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
     }
 
     private OrderResponse sampleOrderResponse(String orderId, String customerId, OrderStatus status) {

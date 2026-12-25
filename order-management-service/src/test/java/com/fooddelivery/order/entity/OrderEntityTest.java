@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
@@ -191,6 +192,67 @@ class OrderEntityTest {
         var initialUpdatedAt = order.getUpdatedAt();
         order.onUpdate();
         assertThat(order.getUpdatedAt()).isAfterOrEqualTo(initialUpdatedAt);
+    }
+
+    @Test
+    void orderStatusHistoryCapturesAuditFieldsAndEnforcesEquality() {
+        Order order = createValidOrder();
+        OrderStatusHistory history1 = new OrderStatusHistory(
+                order,
+                OrderStatus.ORDER_PLACED,
+                OrderStatus.RESTAURANT_ACCEPTED,
+                "restaurant-202",
+                "Accepted by kitchen");
+
+        assertThat(history1.getOrder()).isSameAs(order);
+        assertThat(history1.getFromStatus()).isEqualTo(OrderStatus.ORDER_PLACED);
+        assertThat(history1.getToStatus()).isEqualTo(OrderStatus.RESTAURANT_ACCEPTED);
+        assertThat(history1.getChangedBy()).isEqualTo("restaurant-202");
+        assertThat(history1.getReason()).isEqualTo("Accepted by kitchen");
+        assertThat(history1.getChangedAt()).isNotNull();
+        assertThat(validator.validate(history1)).isEmpty();
+        assertThat(history1.toString()).contains(order.getId()).contains("RESTAURANT_ACCEPTED");
+
+        OrderStatusHistory history2 = new OrderStatusHistory();
+        history2.setOrder(order);
+        history2.setFromStatus(null);
+        history2.setToStatus(OrderStatus.ORDER_PLACED);
+        history2.setChangedBy("cust-101");
+        history2.onCreate();
+        assertThat(history2.getChangedAt()).isNotNull();
+
+        assertThat(history1).isNotEqualTo(history2);
+        history1.setId(5L);
+        history2.setId(5L);
+        assertThat(history1).isEqualTo(history2);
+        assertThat(history1.hashCode()).isEqualTo(history2.hashCode());
+    }
+
+    @Test
+    void cancelEnforcesCancellableStatusesAcrossLifecycle() {
+        Set<OrderStatus> cancellableStatuses = EnumSet.of(
+                OrderStatus.ORDER_PLACED,
+                OrderStatus.RESTAURANT_ACCEPTED,
+                OrderStatus.PREPARING,
+                OrderStatus.READY_FOR_PICKUP,
+                OrderStatus.DELIVERY_PARTNER_ASSIGNED);
+
+        for (OrderStatus status : OrderStatus.values()) {
+            Order order = createValidOrder();
+            order.setStatus(status);
+            if (cancellableStatuses.contains(status)) {
+                assertThat(order.isCancellable()).isTrue();
+                order.cancel();
+                assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+                assertThat(order.isTerminal()).isTrue();
+                assertThat(order.isCancellable()).isFalse();
+            } else {
+                assertThat(order.isCancellable()).isFalse();
+                assertThatThrownBy(order::cancel)
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining(status.name());
+            }
+        }
     }
 
     private Order createValidOrder() {
