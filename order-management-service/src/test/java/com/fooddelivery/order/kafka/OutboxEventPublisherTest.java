@@ -1,12 +1,10 @@
 package com.fooddelivery.order.kafka;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.fooddelivery.common.constant.KafkaTopics;
 import com.fooddelivery.common.event.OrderCreatedEvent;
 import com.fooddelivery.common.event.OrderStatus;
 import com.fooddelivery.common.event.OrderStatusUpdatedEvent;
+import com.fooddelivery.common.serialization.EventSerializer;
 import com.fooddelivery.order.entity.OutboxEvent;
 import com.fooddelivery.order.repository.OutboxEventRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,15 +34,13 @@ class OutboxEventPublisherTest {
     @Mock
     private OrderEventProducer orderEventProducer;
 
-    private ObjectMapper objectMapper;
+    private EventSerializer eventSerializer;
     private OutboxEventPublisher publisher;
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        publisher = new OutboxEventPublisher(outboxEventRepository, orderEventProducer, objectMapper, 5000L);
+        eventSerializer = new EventSerializer();
+        publisher = new OutboxEventPublisher(outboxEventRepository, orderEventProducer, eventSerializer, 5000L);
     }
 
     @Test
@@ -61,7 +57,7 @@ class OutboxEventPublisherTest {
                 Instant.parse("2026-12-25T10:00:00Z"));
         OutboxEvent createdOutbox = outboxRecord(
                 "evt-1", "order-1", KafkaTopics.ORDER_CREATED, "OrderCreated",
-                objectMapper.writeValueAsString(createdEvent));
+                eventSerializer.serialize(createdEvent));
 
         OrderStatusUpdatedEvent statusEvent = new OrderStatusUpdatedEvent(
                 "evt-2",
@@ -74,7 +70,7 @@ class OutboxEventPublisherTest {
                 Instant.parse("2026-12-25T10:02:00Z"));
         OutboxEvent statusOutbox = outboxRecord(
                 "evt-2", "order-1", KafkaTopics.ORDER_STATUS_UPDATED, "OrderStatusUpdated",
-                objectMapper.writeValueAsString(statusEvent));
+                eventSerializer.serialize(statusEvent));
 
         when(outboxEventRepository.findTop50ByStatusOrderByCreatedAtAsc("PENDING"))
                 .thenReturn(List.of(createdOutbox, statusOutbox));
@@ -112,7 +108,7 @@ class OutboxEventPublisherTest {
                 Instant.parse("2026-12-25T10:05:00Z"));
         OutboxEvent blockedOutbox = outboxRecord(
                 "evt-blocked", "order-bad", KafkaTopics.ORDER_STATUS_UPDATED, "OrderStatusUpdated",
-                objectMapper.writeValueAsString(blockedFollowUp));
+                eventSerializer.serialize(blockedFollowUp));
 
         OrderCreatedEvent otherOrderEvent = new OrderCreatedEvent(
                 "evt-ok",
@@ -126,7 +122,7 @@ class OutboxEventPublisherTest {
                 Instant.parse("2026-12-25T10:10:00Z"));
         OutboxEvent validOutbox = outboxRecord(
                 "evt-ok", "order-ok", KafkaTopics.ORDER_CREATED, "OrderCreated",
-                objectMapper.writeValueAsString(otherOrderEvent));
+                eventSerializer.serialize(otherOrderEvent));
 
         when(outboxEventRepository.findTop50ByStatusOrderByCreatedAtAsc("PENDING"))
                 .thenReturn(List.of(brokenOrderCreated, blockedOutbox, validOutbox));

@@ -1,11 +1,11 @@
 package com.fooddelivery.order.kafka;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.fooddelivery.common.constant.HeaderNames;
 import com.fooddelivery.common.constant.KafkaTopics;
 import com.fooddelivery.common.event.OrderCreatedEvent;
+import com.fooddelivery.common.serialization.EventObjectMapperFactory;
+import com.fooddelivery.common.serialization.EventSerializer;
 import com.fooddelivery.order.config.KafkaConfig;
 import com.fooddelivery.order.dto.CreateOrderRequest;
 import com.fooddelivery.order.dto.OrderItemRequest;
@@ -58,9 +58,7 @@ class OrderCreatedEventPublishingTest {
 
     @Test
     void createOrderThenOutboxPublishDeliversTypedOrderCreatedEventToKafka() {
-        ObjectMapper objectMapper = new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        ObjectMapper objectMapper = EventObjectMapperFactory.create();
 
         KafkaProperties kafkaProperties = new KafkaProperties();
         kafkaProperties.setBootstrapServers(List.of(embeddedKafkaBroker.getBrokersAsString()));
@@ -70,6 +68,7 @@ class OrderCreatedEventPublishingTest {
         KafkaConfig kafkaConfig = new KafkaConfig();
         ProducerFactory<String, Object> producerFactory = kafkaConfig.producerFactory(kafkaProperties, objectMapper);
         KafkaTemplate<String, Object> kafkaTemplate = kafkaConfig.kafkaTemplate(producerFactory);
+        EventSerializer eventSerializer = kafkaConfig.eventSerializer(objectMapper);
 
         OrderRepository orderRepository = mock(OrderRepository.class);
         OrderStatusHistoryRepository historyRepository = mock(OrderStatusHistoryRepository.class);
@@ -95,10 +94,10 @@ class OrderCreatedEventPublishingTest {
                         .toList());
 
         OrderService orderService = new OrderService(
-                orderRepository, historyRepository, outboxEventRepository, objectMapper, new OrderTotalCalculator());
+                orderRepository, historyRepository, outboxEventRepository, eventSerializer, new OrderTotalCalculator());
         OrderEventProducer producer = new OrderEventProducer(kafkaTemplate, "order-management-service");
         OutboxEventPublisher outboxPublisher = new OutboxEventPublisher(
-                outboxEventRepository, producer, objectMapper, 5000L);
+                outboxEventRepository, producer, eventSerializer, 5000L);
 
         OrderResponse created = orderService.createOrder(new CreateOrderRequest(
                 "cust-500",

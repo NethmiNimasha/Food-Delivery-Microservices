@@ -3,6 +3,8 @@ package com.fooddelivery.order.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.fooddelivery.common.constant.KafkaTopics;
+import com.fooddelivery.common.event.OrderCreatedEvent;
+import com.fooddelivery.common.serialization.EventSerializer;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
@@ -40,6 +42,19 @@ class KafkaConfigTest {
                 .containsEntry(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class)
                 .containsEntry(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
         assertThat(kafkaTemplate.getProducerFactory()).isSameAs(producerFactory);
+
+        EventSerializer serializer = kafkaConfig.eventSerializer(new ObjectMapper());
+        String json = serializer.serialize(new OrderCreatedEvent(
+                "evt-1",
+                "OrderCreated",
+                "order-1",
+                "cust-1",
+                "rest-1",
+                java.math.BigDecimal.TEN,
+                java.util.List.of(),
+                new OrderCreatedEvent.GeoPoint(6.9, 79.8),
+                java.time.Instant.parse("2026-12-26T10:30:00Z")));
+        assertThat(json).contains("\"2026-12-26T10:30:00Z\"");
     }
 
     @Test

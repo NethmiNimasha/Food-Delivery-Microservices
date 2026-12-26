@@ -1,10 +1,8 @@
 package com.fooddelivery.order.kafka;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fooddelivery.common.constant.KafkaTopics;
 import com.fooddelivery.common.event.OrderCreatedEvent;
 import com.fooddelivery.common.event.OrderStatusUpdatedEvent;
+import com.fooddelivery.common.serialization.EventSerializer;
 import com.fooddelivery.order.entity.OutboxEvent;
 import com.fooddelivery.order.repository.OutboxEventRepository;
 import org.slf4j.Logger;
@@ -29,22 +27,20 @@ public class OutboxEventPublisher {
     private static final Logger log = LoggerFactory.getLogger(OutboxEventPublisher.class);
     private static final String STATUS_PENDING = "PENDING";
     private static final String STATUS_SENT = "SENT";
-    private static final String EVENT_TYPE_ORDER_CREATED = "OrderCreated";
-    private static final String EVENT_TYPE_ORDER_STATUS_UPDATED = "OrderStatusUpdated";
 
     private final OutboxEventRepository outboxEventRepository;
     private final OrderEventProducer orderEventProducer;
-    private final ObjectMapper objectMapper;
+    private final EventSerializer eventSerializer;
     private final long sendTimeoutMs;
 
     public OutboxEventPublisher(
             OutboxEventRepository outboxEventRepository,
             OrderEventProducer orderEventProducer,
-            ObjectMapper objectMapper,
+            EventSerializer eventSerializer,
             @Value("${order.outbox.send-timeout-ms:10000}") long sendTimeoutMs) {
         this.outboxEventRepository = outboxEventRepository;
         this.orderEventProducer = orderEventProducer;
-        this.objectMapper = objectMapper;
+        this.eventSerializer = eventSerializer;
         this.sendTimeoutMs = sendTimeoutMs;
     }
 
@@ -83,19 +79,23 @@ public class OutboxEventPublisher {
         }
     }
 
-    private CompletableFuture<?> dispatchOutboxEvent(OutboxEvent outboxEvent) throws JsonProcessingException {
-        String eventType = outboxEvent.getEventType();
-        String topic = outboxEvent.getTopic();
+    private CompletableFuture<?> dispatchOutboxEvent(OutboxEvent outboxEvent) {
+        Object payload = eventSerializer.deserialize(
+                outboxEvent.getPayload(),
+                outboxEvent.getEventType(),
+                outboxEvent.getTopic());
 
-        if (EVENT_TYPE_ORDER_CREATED.equals(eventType) || KafkaTopics.ORDER_CREATED.equals(topic)) {
-            OrderCreatedEvent event = objectMapper.readValue(outboxEvent.getPayload(), OrderCreatedEvent.class);
+        if (payload instanceof OrderCreatedEvent event) {
             return orderEventProducer.publishOrderCreated(event);
         }
-        if (EVENT_TYPE_ORDER_STATUS_UPDATED.equals(eventType) || KafkaTopics.ORDER_STATUS_UPDATED.equals(topic)) {
-            OrderStatusUpdatedEvent event = objectMapper.readValue(outboxEvent.getPayload(), OrderStatusUpdatedEvent.class);
+        if (payload instanceof OrderStatusUpdatedEvent event) {
             return orderEventProducer.publishOrderStatusUpdated(event);
         }
-        throw new IllegalArgumentException(
-                "Unsupported outbox event type '" + eventType + "' for topic '" + topic + "'");
+        return orderEventProducer.publishEvent(
+                outboxEvent.getTopic(),
+                outboxEvent.getAggregateId(),
+                payload,
+                outboxEvent.getId(),
+                outboxEvent.getEventType());
     }
 }
