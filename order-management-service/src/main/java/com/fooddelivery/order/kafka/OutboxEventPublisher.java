@@ -14,7 +14,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -47,6 +50,8 @@ public class OutboxEventPublisher {
 
     /**
      * Fetches up to 50 pending outbox events in creation order and publishes each to Kafka.
+     * Each record is saved immediately upon broker acknowledgement so partial batch failures
+     * do not roll back already-published events.
      */
     @Scheduled(fixedDelayString = "${order.outbox.poll-interval-ms:2000}")
     public void publishPendingEvents() {
@@ -55,17 +60,14 @@ public class OutboxEventPublisher {
             return;
         }
 
+        Set<String> failedAggregateIds = new HashSet<>();
         for (OutboxEvent outboxEvent : pendingEvents) {
+            String aggregateId = outboxEvent.getAggregateId();
+            if (failedAggregateIds.contains(aggregateId)) {
+                continue;
+            }
             try {
-                Object payload = deserializePayload(outboxEvent);
-                orderEventProducer.publishEvent(
-                        outboxEvent.getTopic(),
-                        outboxEvent.getAggregateId(),
-                        payload,
-                        outboxEvent.getId(),
-                        outboxEvent.getEventType())
-                        .get(sendTimeoutMs, TimeUnit.MILLISECONDS);
-
+                dispatchOutboxEvent(outboxEvent).get(sendTimeoutMs, TimeUnit.MILLISECONDS);
                 outboxEvent.setStatus(STATUS_SENT);
                 outboxEvent.setSentAt(Instant.now());
                 outboxEventRepository.save(outboxEvent);
@@ -74,21 +76,24 @@ public class OutboxEventPublisher {
                 log.warn("Outbox polling interrupted while publishing event id={}", outboxEvent.getId(), ex);
                 return;
             } catch (Exception ex) {
+                failedAggregateIds.add(aggregateId);
                 log.error("Failed to publish outbox event id={} topic={} aggregateId={}; will retry",
-                        outboxEvent.getId(), outboxEvent.getTopic(), outboxEvent.getAggregateId(), ex);
+                        outboxEvent.getId(), outboxEvent.getTopic(), aggregateId, ex);
             }
         }
     }
 
-    private Object deserializePayload(OutboxEvent outboxEvent) throws JsonProcessingException {
+    private CompletableFuture<?> dispatchOutboxEvent(OutboxEvent outboxEvent) throws JsonProcessingException {
         String eventType = outboxEvent.getEventType();
         String topic = outboxEvent.getTopic();
 
         if (EVENT_TYPE_ORDER_CREATED.equals(eventType) || KafkaTopics.ORDER_CREATED.equals(topic)) {
-            return objectMapper.readValue(outboxEvent.getPayload(), OrderCreatedEvent.class);
+            OrderCreatedEvent event = objectMapper.readValue(outboxEvent.getPayload(), OrderCreatedEvent.class);
+            return orderEventProducer.publishOrderCreated(event);
         }
         if (EVENT_TYPE_ORDER_STATUS_UPDATED.equals(eventType) || KafkaTopics.ORDER_STATUS_UPDATED.equals(topic)) {
-            return objectMapper.readValue(outboxEvent.getPayload(), OrderStatusUpdatedEvent.class);
+            OrderStatusUpdatedEvent event = objectMapper.readValue(outboxEvent.getPayload(), OrderStatusUpdatedEvent.class);
+            return orderEventProducer.publishOrderStatusUpdated(event);
         }
         throw new IllegalArgumentException(
                 "Unsupported outbox event type '" + eventType + "' for topic '" + topic + "'");
