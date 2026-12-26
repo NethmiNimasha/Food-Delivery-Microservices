@@ -2,6 +2,8 @@ package com.fooddelivery.order.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fooddelivery.common.constant.KafkaTopics;
+import com.fooddelivery.common.serialization.EventObjectMapperFactory;
+import com.fooddelivery.common.serialization.EventSerializer;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.TopicPartition;
@@ -39,9 +41,15 @@ public class KafkaConfig {
         producerProps.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         producerProps.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
 
-        JsonSerializer<Object> valueSerializer = new JsonSerializer<>(objectMapper);
+        JsonSerializer<Object> valueSerializer = new JsonSerializer<>(
+                EventObjectMapperFactory.configureCopy(objectMapper));
         valueSerializer.setAddTypeInfo(true);
         return new DefaultKafkaProducerFactory<>(producerProps, new StringSerializer(), valueSerializer);
+    }
+
+    @Bean
+    public EventSerializer eventSerializer(ObjectMapper objectMapper) {
+        return new EventSerializer(EventObjectMapperFactory.configureCopy(objectMapper));
     }
 
     @Bean

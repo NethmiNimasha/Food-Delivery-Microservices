@@ -2,11 +2,13 @@ package com.fooddelivery.order.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.fooddelivery.common.constant.KafkaTopics;
 import com.fooddelivery.common.event.OrderCreatedEvent;
 import com.fooddelivery.common.event.OrderStatus;
 import com.fooddelivery.common.event.OrderStatusUpdatedEvent;
+import com.fooddelivery.common.serialization.EventObjectMapperFactory;
+import com.fooddelivery.common.serialization.EventSerializationException;
+import com.fooddelivery.common.serialization.EventSerializer;
 import com.fooddelivery.order.dto.CancelOrderRequest;
 import com.fooddelivery.order.dto.CreateOrderRequest;
 import com.fooddelivery.order.dto.OrderItemRequest;
@@ -55,18 +57,20 @@ class OrderServiceTest {
     private OutboxEventRepository outboxEventRepository;
 
     private ObjectMapper objectMapper;
+    private EventSerializer eventSerializer;
     private OrderTotalCalculator orderTotalCalculator;
     private OrderService orderService;
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        objectMapper = EventObjectMapperFactory.create();
+        eventSerializer = new EventSerializer(objectMapper);
         orderTotalCalculator = new OrderTotalCalculator();
         orderService = new OrderService(
                 orderRepository,
                 orderStatusHistoryRepository,
                 outboxEventRepository,
-                objectMapper,
+                eventSerializer,
                 orderTotalCalculator);
     }
 
@@ -160,7 +164,7 @@ class OrderServiceTest {
                 orderRepository,
                 orderStatusHistoryRepository,
                 outboxEventRepository,
-                failingMapper,
+                new EventSerializer(failingMapper),
                 orderTotalCalculator);
 
         CreateOrderRequest request = new CreateOrderRequest(
@@ -176,6 +180,7 @@ class OrderServiceTest {
                 .thenThrow(new JsonProcessingException("Serialization error") {});
 
         assertThatThrownBy(() -> serviceWithFailingMapper.createOrder(request))
+                .isInstanceOf(EventSerializationException.class)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("OrderCreatedEvent");
 

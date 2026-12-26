@@ -1,12 +1,10 @@
 package com.fooddelivery.order.kafka;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.fooddelivery.common.constant.KafkaTopics;
 import com.fooddelivery.common.event.OrderCreatedEvent;
 import com.fooddelivery.common.event.OrderStatus;
 import com.fooddelivery.common.event.OrderStatusUpdatedEvent;
+import com.fooddelivery.common.serialization.EventSerializer;
 import com.fooddelivery.order.entity.OutboxEvent;
 import com.fooddelivery.order.repository.OutboxEventRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +20,6 @@ import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -37,15 +34,13 @@ class OutboxEventPublisherTest {
     @Mock
     private OrderEventProducer orderEventProducer;
 
-    private ObjectMapper objectMapper;
+    private EventSerializer eventSerializer;
     private OutboxEventPublisher publisher;
 
     @BeforeEach
     void setUp() {
-        objectMapper = new ObjectMapper()
-                .registerModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        publisher = new OutboxEventPublisher(outboxEventRepository, orderEventProducer, objectMapper, 5000L);
+        eventSerializer = new EventSerializer();
+        publisher = new OutboxEventPublisher(outboxEventRepository, orderEventProducer, eventSerializer, 5000L);
     }
 
     @Test
@@ -62,7 +57,7 @@ class OutboxEventPublisherTest {
                 Instant.parse("2026-12-25T10:00:00Z"));
         OutboxEvent createdOutbox = outboxRecord(
                 "evt-1", "order-1", KafkaTopics.ORDER_CREATED, "OrderCreated",
-                objectMapper.writeValueAsString(createdEvent));
+                eventSerializer.serialize(createdEvent));
 
         OrderStatusUpdatedEvent statusEvent = new OrderStatusUpdatedEvent(
                 "evt-2",
@@ -75,19 +70,19 @@ class OutboxEventPublisherTest {
                 Instant.parse("2026-12-25T10:02:00Z"));
         OutboxEvent statusOutbox = outboxRecord(
                 "evt-2", "order-1", KafkaTopics.ORDER_STATUS_UPDATED, "OrderStatusUpdated",
-                objectMapper.writeValueAsString(statusEvent));
+                eventSerializer.serialize(statusEvent));
 
         when(outboxEventRepository.findTop50ByStatusOrderByCreatedAtAsc("PENDING"))
                 .thenReturn(List.of(createdOutbox, statusOutbox));
-        when(orderEventProducer.publishEvent(any(), any(), any(), any(), any()))
+        when(orderEventProducer.publishOrderCreated(any(OrderCreatedEvent.class)))
+                .thenReturn(CompletableFuture.completedFuture(null));
+        when(orderEventProducer.publishOrderStatusUpdated(any(OrderStatusUpdatedEvent.class)))
                 .thenReturn(CompletableFuture.completedFuture(null));
 
         publisher.publishPendingEvents();
 
-        verify(orderEventProducer).publishEvent(
-                eq(KafkaTopics.ORDER_CREATED), eq("order-1"), eq(createdEvent), eq("evt-1"), eq("OrderCreated"));
-        verify(orderEventProducer).publishEvent(
-                eq(KafkaTopics.ORDER_STATUS_UPDATED), eq("order-1"), eq(statusEvent), eq("evt-2"), eq("OrderStatusUpdated"));
+        verify(orderEventProducer).publishOrderCreated(createdEvent);
+        verify(orderEventProducer).publishOrderStatusUpdated(statusEvent);
 
         assertThat(createdOutbox.getStatus()).isEqualTo("SENT");
         assertThat(createdOutbox.getSentAt()).isNotNull();
@@ -98,36 +93,55 @@ class OutboxEventPublisherTest {
     }
 
     @Test
-    void publishPendingEventsKeepsFailedEventsPendingAndContinuesBatch() throws Exception {
-        OutboxEvent brokenOutbox = outboxRecord(
+    void publishPendingEventsPreservesPerOrderOrderingOnFailureAndContinuesOtherOrders() throws Exception {
+        OutboxEvent brokenOrderCreated = outboxRecord(
                 "evt-bad", "order-bad", KafkaTopics.ORDER_CREATED, "OrderCreated", "{invalid-json");
 
-        OrderStatusUpdatedEvent validEvent = new OrderStatusUpdatedEvent(
-                "evt-ok",
+        OrderStatusUpdatedEvent blockedFollowUp = new OrderStatusUpdatedEvent(
+                "evt-blocked",
                 "OrderStatusUpdated",
-                "order-ok",
+                "order-bad",
                 OrderStatus.ORDER_PLACED,
-                OrderStatus.RESTAURANT_ACCEPTED,
+                OrderStatus.CANCELLED,
+                "cust-bad",
+                "Cancelled",
+                Instant.parse("2026-12-25T10:05:00Z"));
+        OutboxEvent blockedOutbox = outboxRecord(
+                "evt-blocked", "order-bad", KafkaTopics.ORDER_STATUS_UPDATED, "OrderStatusUpdated",
+                eventSerializer.serialize(blockedFollowUp));
+
+        OrderCreatedEvent otherOrderEvent = new OrderCreatedEvent(
+                "evt-ok",
+                "OrderCreated",
+                "order-ok",
+                "cust-ok",
                 "rest-1",
-                null,
+                new BigDecimal("15.00"),
+                List.of(new OrderCreatedEvent.OrderItemPayload("m-1", "Salad", 1, new BigDecimal("15.00"))),
+                new OrderCreatedEvent.GeoPoint(6.9271, 79.8612),
                 Instant.parse("2026-12-25T10:10:00Z"));
         OutboxEvent validOutbox = outboxRecord(
-                "evt-ok", "order-ok", KafkaTopics.ORDER_STATUS_UPDATED, "OrderStatusUpdated",
-                objectMapper.writeValueAsString(validEvent));
+                "evt-ok", "order-ok", KafkaTopics.ORDER_CREATED, "OrderCreated",
+                eventSerializer.serialize(otherOrderEvent));
 
         when(outboxEventRepository.findTop50ByStatusOrderByCreatedAtAsc("PENDING"))
-                .thenReturn(List.of(brokenOutbox, validOutbox));
-        when(orderEventProducer.publishEvent(any(), any(), any(), any(), any()))
+                .thenReturn(List.of(brokenOrderCreated, blockedOutbox, validOutbox));
+        when(orderEventProducer.publishOrderCreated(any(OrderCreatedEvent.class)))
                 .thenReturn(CompletableFuture.completedFuture(null));
 
         publisher.publishPendingEvents();
 
-        assertThat(brokenOutbox.getStatus()).isEqualTo("PENDING");
-        assertThat(brokenOutbox.getSentAt()).isNull();
-        verify(outboxEventRepository, never()).save(brokenOutbox);
+        assertThat(brokenOrderCreated.getStatus()).isEqualTo("PENDING");
+        assertThat(brokenOrderCreated.getSentAt()).isNull();
+        assertThat(blockedOutbox.getStatus()).isEqualTo("PENDING");
+        assertThat(blockedOutbox.getSentAt()).isNull();
+        verify(orderEventProducer, never()).publishOrderStatusUpdated(any());
+        verify(outboxEventRepository, never()).save(brokenOrderCreated);
+        verify(outboxEventRepository, never()).save(blockedOutbox);
 
         assertThat(validOutbox.getStatus()).isEqualTo("SENT");
         assertThat(validOutbox.getSentAt()).isNotNull();
+        verify(orderEventProducer).publishOrderCreated(otherOrderEvent);
         verify(outboxEventRepository).save(validOutbox);
     }
 

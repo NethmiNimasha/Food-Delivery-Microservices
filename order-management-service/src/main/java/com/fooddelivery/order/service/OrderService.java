@@ -1,11 +1,11 @@
 package com.fooddelivery.order.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fooddelivery.common.constant.KafkaTopics;
 import com.fooddelivery.common.event.OrderCreatedEvent;
 import com.fooddelivery.common.event.OrderStatus;
 import com.fooddelivery.common.event.OrderStatusUpdatedEvent;
+import com.fooddelivery.common.serialization.EventSerializer;
+import com.fooddelivery.common.serialization.EventTypeRegistry;
 import com.fooddelivery.order.dto.CancelOrderRequest;
 import com.fooddelivery.order.dto.CreateOrderRequest;
 import com.fooddelivery.order.dto.OrderItemRequest;
@@ -36,27 +36,27 @@ import java.util.UUID;
 public class OrderService {
 
     private static final String AGGREGATE_TYPE_ORDER = "ORDER";
-    private static final String EVENT_TYPE_ORDER_CREATED = "OrderCreated";
-    private static final String EVENT_TYPE_ORDER_STATUS_UPDATED = "OrderStatusUpdated";
+    private static final String EVENT_TYPE_ORDER_CREATED = EventTypeRegistry.EVENT_ORDER_CREATED;
+    private static final String EVENT_TYPE_ORDER_STATUS_UPDATED = EventTypeRegistry.EVENT_ORDER_STATUS_UPDATED;
     private static final String OUTBOX_STATUS_PENDING = "PENDING";
     private static final String INITIAL_ORDER_REASON = "Order placed";
 
     private final OrderRepository orderRepository;
     private final OrderStatusHistoryRepository orderStatusHistoryRepository;
     private final OutboxEventRepository outboxEventRepository;
-    private final ObjectMapper objectMapper;
+    private final EventSerializer eventSerializer;
     private final OrderTotalCalculator orderTotalCalculator;
 
     public OrderService(
             OrderRepository orderRepository,
             OrderStatusHistoryRepository orderStatusHistoryRepository,
             OutboxEventRepository outboxEventRepository,
-            ObjectMapper objectMapper,
+            EventSerializer eventSerializer,
             OrderTotalCalculator orderTotalCalculator) {
         this.orderRepository = orderRepository;
         this.orderStatusHistoryRepository = orderStatusHistoryRepository;
         this.outboxEventRepository = outboxEventRepository;
-        this.objectMapper = objectMapper;
+        this.eventSerializer = eventSerializer;
         this.orderTotalCalculator = orderTotalCalculator;
     }
 
@@ -355,19 +355,9 @@ public class OrderService {
         outboxEvent.setAggregateId(orderId);
         outboxEvent.setTopic(topic);
         outboxEvent.setEventType(eventType);
-        outboxEvent.setPayload(serializePayload(event));
+        outboxEvent.setPayload(eventSerializer.serialize(event));
         outboxEvent.setStatus(OUTBOX_STATUS_PENDING);
 
         outboxEventRepository.save(outboxEvent);
-    }
-
-    private String serializePayload(Object event) {
-        try {
-            return objectMapper.writeValueAsString(event);
-        } catch (JsonProcessingException ex) {
-            throw new IllegalStateException(
-                    "Failed to serialize " + event.getClass().getSimpleName() + " payload",
-                    ex);
-        }
     }
 }
